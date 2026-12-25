@@ -1,0 +1,763 @@
+/* mops documentation.
+   The look follows the plugin: monospace labels the way studio hardware is engraved,
+   amber as the signal colour, and the setup steps drawn as stations on a cable. */
+
+:root {
+  --paper: #f4f5f7;
+  --surface: #ffffff;
+  --ink: #15181e;
+  --ink-soft: #565f6d;
+  --ink-faint: #8a92a1;
+  --rule: #e2e5ea;
+  --rule-strong: #ccd1da;
+  --signal: #bd6710;
+  --signal-wash: #fbf1e6;
+  --code-bg: #f7f8fa;
+
+  --cat-io: #0ea5e9;
+  --cat-routing: #ea7317;
+  --cat-pitch: #7c5cf0;
+
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  --rail-width: 252px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #101216;
+    --surface: #171a20;
+    --ink: #e7eaf0;
+    --ink-soft: #9aa2b1;
+    --ink-faint: #79808f;
+    --rule: #272b34;
+    --rule-strong: #363b46;
+    --signal: #f0a04b;
+    --signal-wash: #241c12;
+    --code-bg: #12151a;
+
+    --cat-io: #7dd3fc;
+    --cat-routing: #fb923c;
+    --cat-pitch: #a78bfa;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 2rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16.5px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 0.6rem 1rem;
+  z-index: 10;
+}
+
+.skip:focus {
+  left: 0;
+}
+
+a {
+  color: var(--ink);
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-color: var(--signal);
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* ---------------------------------------------------------------- shell */
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.rail {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 2.6rem 1.6rem;
+  border-right: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.brand {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: "mark name" "tag tag";
+  align-items: center;
+  gap: 0 0.55rem;
+  text-decoration: none;
+  margin-bottom: 1.4rem;
+}
+
+.brand__mark {
+  grid-area: mark;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 0 4px var(--signal-wash);
+}
+
+.brand__name {
+  grid-area: name;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.brand__tag {
+  grid-area: tag;
+  margin-top: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.rail__search {
+  display: block;
+  margin-bottom: 1.6rem;
+}
+
+.rail__input {
+  width: 100%;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.45rem 0.65rem;
+}
+
+.rail__input::placeholder {
+  color: var(--ink-faint);
+}
+
+.rail__input:focus {
+  outline: none;
+  border-color: var(--signal);
+  box-shadow: 0 0 0 3px var(--signal-wash);
+}
+
+.rail__results {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+}
+
+.rail__results a {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.45rem 0.65rem;
+  margin-bottom: 0.2rem;
+  border-radius: 6px;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.rail__results a:hover,
+.rail__results a[aria-selected="true"] {
+  background: var(--signal-wash);
+}
+
+.rail__hitTitle {
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.rail__results a[aria-selected="true"] .rail__hitTitle {
+  color: var(--signal);
+}
+
+.rail__hitPage {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.rail__empty {
+  padding: 0.5rem 0.65rem;
+  font-size: 0.86rem;
+  color: var(--ink-faint);
+}
+
+.rail__label {
+  margin: 2.2rem 0 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* The first group label sits straight under the search box. */
+.rail__group:first-of-type {
+  margin-top: 0;
+}
+
+.rail__pages,
+.rail__toc {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rail__pages a {
+  display: block;
+  padding: 0.4rem 0.7rem;
+  margin-bottom: 0.15rem;
+  border-radius: 6px;
+  text-decoration: none;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.rail__pages a:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.rail__pages a[aria-current="page"] {
+  background: var(--signal-wash);
+  color: var(--signal);
+  font-weight: 600;
+}
+
+.rail__toc a {
+  display: block;
+  padding: 0.28rem 0.7rem;
+  border-left: 1px solid var(--rule);
+  text-decoration: none;
+  font-size: 0.87rem;
+  color: var(--ink-soft);
+}
+
+.rail__toc a:hover {
+  border-left-color: var(--signal);
+  color: var(--ink);
+}
+
+/* ----------------------------------------------------------------- page */
+.page {
+  padding: 4.5rem 3.5rem 7rem;
+  min-width: 0;
+}
+
+.prose {
+  max-width: 70ch;
+}
+
+.prose > *:first-child {
+  margin-top: 0;
+}
+
+h1 {
+  font-size: clamp(2.1rem, 4.5vw, 2.9rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  margin: 0 0 1.6rem;
+}
+
+h2 {
+  font-size: 1.32rem;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  margin: 3.4rem 0 1rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid var(--rule);
+}
+
+h3 {
+  font-size: 1.06rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin: 2.2rem 0 0.7rem;
+}
+
+p {
+  margin: 0 0 1.1rem;
+}
+
+strong {
+  font-weight: 650;
+}
+
+ul,
+ol {
+  margin: 0 0 1.2rem;
+  padding-left: 1.3rem;
+}
+
+li {
+  margin-bottom: 0.4rem;
+}
+
+li::marker {
+  color: var(--ink-faint);
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--code-bg);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.1em 0.38em;
+}
+
+.code {
+  background: var(--code-bg);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  margin: 0 0 1.4rem;
+  line-height: 1.6;
+}
+
+.code code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.83rem;
+}
+
+/* Minimal, deliberately quiet syntax colours. */
+.hljs-comment { color: var(--ink-faint); font-style: italic; }
+.hljs-string, .hljs-attr { color: var(--signal); }
+.hljs-keyword, .hljs-built_in, .hljs-literal { color: var(--cat-pitch); }
+.hljs-number { color: var(--cat-io); }
+.hljs-title, .hljs-name { color: var(--ink); font-weight: 600; }
+
+/* --------------------------------------------------------------- tables */
+.tableWrap {
+  overflow-x: auto;
+  margin: 0 0 1.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.93rem;
+}
+
+th {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  font-weight: 600;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+
+td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+td:first-child {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------- callouts */
+.callout {
+  margin: 0 0 1.5rem;
+  padding: 1rem 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--ink-faint);
+  border-radius: 0 8px 8px 0;
+}
+
+.callout p:last-child {
+  margin-bottom: 0;
+}
+
+.callout__label {
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 0 0 0.4rem;
+}
+
+.callout--important,
+.callout--warning,
+.callout--caution {
+  border-left-color: var(--signal);
+  background: var(--signal-wash);
+}
+
+.callout--important .callout__label,
+.callout--warning .callout__label,
+.callout--caution .callout__label {
+  color: var(--signal);
+}
+
+/* ---------------------------------------------------------------- steps */
+/* The setup is a signal chain, so the steps are drawn as stations on a cable. */
+.steps {
+  position: relative;
+  padding-left: 3.4rem;
+  margin: 2rem 0 2.5rem;
+}
+
+.steps::before {
+  content: "";
+  position: absolute;
+  left: 0.95rem;
+  top: 1.2rem;
+  bottom: 1.4rem;
+  width: 2px;
+  background: linear-gradient(
+    to bottom,
+    var(--signal) 0%,
+    var(--signal) 85%,
+    transparent 100%
+  );
+  opacity: 0.32;
+}
+
+.steps h3.step {
+  margin-left: -3.4rem;
+  padding-left: 3.4rem;
+  margin-top: 2.6rem;
+  position: relative;
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+}
+
+.steps h3.step:first-child {
+  margin-top: 0;
+}
+
+.steps h3.step::before {
+  content: attr(data-step);
+  position: absolute;
+  left: 0;
+  top: -0.1rem;
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1.5px solid var(--signal);
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* --------------------------------------------------------- signal chain */
+.chain {
+  margin: 2.2rem 0 2.6rem;
+  width: min(100%, 64rem);
+  padding: 1.6rem 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow-x: auto;
+}
+
+.chain svg {
+  display: block;
+  width: 100%;
+  min-width: 660px;
+  height: auto;
+}
+
+.chain__box rect {
+  fill: var(--paper);
+  stroke: var(--rule-strong);
+  stroke-width: 1.25;
+}
+
+.chain__box--focus rect {
+  stroke: var(--signal);
+  stroke-width: 1.75;
+}
+
+.chain__name {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  fill: var(--ink);
+}
+
+.chain__role {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  fill: var(--ink-faint);
+}
+
+.chain__port {
+  fill: var(--signal);
+}
+
+.chain__cableLabel text {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  fill: var(--ink-faint);
+}
+
+/* ----------------------------------------------------------- screenshot */
+.shot {
+  margin: 1.8rem 0 2.2rem;
+  width: min(100%, 64rem);
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.shot figcaption {
+  margin-top: 0.65rem;
+  font-size: 0.87rem;
+  color: var(--ink-soft);
+}
+
+/* ----------------------------------------------------------- responsive */
+@media (min-width: 1180px) {
+  /* Diagrams and screenshots read better with more room than the text measure allows. */
+  .chain,
+  .shot {
+    width: calc(100% + 7rem);
+  }
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .rail {
+    position: static;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--rule);
+    padding: 1.6rem 1.4rem;
+  }
+
+  .brand {
+    margin-bottom: 1rem;
+  }
+
+  .rail__search {
+    margin-bottom: 1rem;
+  }
+
+  .rail__pages {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .rail__label:not(.rail__group),
+  .rail__toc {
+    display: none;
+  }
+
+  .rail__group {
+    margin: 1rem 0 0.4rem;
+  }
+
+  .rail__group:first-of-type {
+    margin-top: 0;
+  }
+
+  .page {
+    padding: 2.4rem 1.4rem 4rem;
+  }
+
+  .steps {
+    padding-left: 2.8rem;
+  }
+
+  .steps h3.step {
+    margin-left: -2.8rem;
+    padding-left: 2.8rem;
+  }
+}
+
+/* ---------------------------------------------------------------- print */
+.printCover,
+.printSection {
+  display: none;
+}
+
+@media print {
+  :root {
+    --paper: #ffffff;
+    --surface: #ffffff;
+    --ink: #101319;
+    --ink-soft: #3d4552;
+    --ink-faint: #6b7382;
+    --rule: #d8dce3;
+    --rule-strong: #b9bfc9;
+    --signal: #a85a0c;
+    --signal-wash: #fbf3ea;
+    --code-bg: #f6f7f9;
+  }
+
+  @page {
+    margin: 18mm 16mm;
+  }
+
+  body {
+    background: #fff;
+    font-size: 10.5pt;
+  }
+
+  .rail,
+  .skip {
+    display: none;
+  }
+
+  .shell {
+    display: block;
+  }
+
+  .page {
+    padding: 0;
+  }
+
+  .printDoc .printCover,
+  .printDoc .printSection {
+    display: block;
+  }
+
+  .printCover {
+    text-align: center;
+    padding: 60mm 0 0;
+    break-after: page;
+  }
+
+  .printCover__mark {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--signal);
+    margin: 0 auto 1.4rem;
+  }
+
+  .printCover h1 {
+    font-size: 34pt;
+    margin: 0;
+  }
+
+  .printCover__tag {
+    font-family: var(--font-mono);
+    font-size: 9pt;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  .printSection {
+    break-before: page;
+    max-width: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+
+  .chain,
+  .shot,
+  .callout,
+  .tableWrap,
+  .code,
+  tr {
+    break-inside: avoid;
+  }
+
+  .chain svg {
+    min-width: 0;
+  }
+
+  .chain,
+  .shot {
+    width: 100%;
+  }
+
+  /* Nothing scrolls on paper, so long lines have to wrap. */
+  .code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  a {
+    text-decoration: none;
+  }
+}

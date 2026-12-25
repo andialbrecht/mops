@@ -1,0 +1,226 @@
+# Everything AGENTS.md asks for before a push, run for us instead of by hand: the web
+# UI's own checks, the C++ build and every ctest target under two compilers and on
+# macOS, and the documentation. A push to main that survives all of that publishes the
+# docs to GitHub Pages.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A superseded pull request run is wasted work, but a main run is on its way to
+  # publishing the docs and is left to finish.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # ------------------------------------------------------------------------------------
+  # The editor, in the language it is written in. Minutes rather than the half hour the
+  # C++ build takes, so it is the first thing to go red.
+  ui:
+    name: UI (typecheck, tests, bundle)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # juce-framework-frontend is a file: dependency on the JUCE submodule, so
+          # without it npm has nothing to install and tsc has no types to find.
+          submodules: recursive
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+        working-directory: ui
+
+      - run: npm run typecheck
+        working-directory: ui
+
+      - run: npm test
+        working-directory: ui
+
+      - run: npm run build
+        working-directory: ui
+
+  # ------------------------------------------------------------------------------------
+  # The plugin and the eight test targets. GCC and clang do not warn about the same
+  # things, and the macOS build is the only one that says anything about AU and about
+  # the universal binary.
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (gcc)
+            os: ubuntu-latest
+            cc: gcc
+            cxx: g++
+            key: linux-gcc
+            cmake_args: ""
+          - name: Linux (clang)
+            os: ubuntu-latest
+            cc: clang
+            cxx: clang++
+            key: linux-clang
+            cmake_args: ""
+          - name: macOS (AppleClang)
+            os: macos-latest
+            cc: clang
+            cxx: clang++
+            key: macos-arm64
+            # The runner is Apple silicon; a universal binary is a release concern and
+            # would build every source twice for nothing said about the code.
+            cmake_args: "-DCMAKE_OSX_ARCHITECTURES=arm64"
+
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 750M
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      # CMake builds the web UI as part of the plugin: npm install and npm run build in
+      # ui/, zipped into the binary.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # JUCE's Linux dependencies. The editor is a web view, so webkit and gtk are
+      # among them rather than optional, and xvfb is here because ctest drives code
+      # that initialises the GUI.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build ccache xvfb \
+            libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libfreetype6-dev libfontconfig1-dev libglu1-mesa-dev mesa-common-dev \
+            libcurl4-openssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja ccache
+
+      # A cold build of JUCE, Lua and the plugin is most of this job; ccache turns the
+      # unchanged part of it back into a lookup.
+      - name: Restore the compiler cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ matrix.key }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.key }}-
+
+      - name: Configure
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            ${{ matrix.cmake_args }}
+
+      - name: Build
+        run: cmake --build build
+
+      # mops_processor_tests initialises JUCE's GUI, and mops_ui_tests is ctest running
+      # npm test in ui/ -- so this is the editor's TypeScript tests too, a second time.
+      - name: Test
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a ctest --test-dir build --output-on-failure
+          else
+            ctest --test-dir build --output-on-failure
+          fi
+
+      - name: Report the compiler cache
+        if: always()
+        run: ccache --show-stats
+
+  # ------------------------------------------------------------------------------------
+  # Markdown in, HTML out, plus the PDF of the whole thing -- the runner image has
+  # Chrome, which is what build.mjs looks for. The artifact is what Pages deploys.
+  docs:
+    name: Docs
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+        working-directory: docs
+
+      - run: npm run build
+        working-directory: docs
+
+      # build.mjs prints the whole thing to PDF when it finds Chrome, and shrugs when it
+      # does not. The site is the HTML, so a runner image without Chrome is worth saying
+      # out loud rather than failing over.
+      - name: Check the PDF was produced
+        run: |
+          if [ -f docs/dist/mops-docs.pdf ]; then
+            echo "PDF built ($(du -h docs/dist/mops-docs.pdf | cut -f1))." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::No mops-docs.pdf in docs/dist -- the docs build found no Chrome on the runner."
+          fi
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/dist
+
+  # ------------------------------------------------------------------------------------
+  # Only from main, and only behind everything above: what is published is a state of
+  # the tree that built and passed its tests.
+  deploy:
+    name: Publish to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ui, build, docs]
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    # Pages allows one deployment at a time, and an interrupted one leaves nothing
+    # behind -- so these queue rather than cancel each other.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

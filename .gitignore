@@ -1,0 +1,20 @@
+# Build output
+build/
+build-*/
+cmake-build-*/
+
+# Frontend
+node_modules/
+ui/dist/
+ui/.vite/
+docs/dist/
+*.tsbuildinfo
+
+# macOS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~

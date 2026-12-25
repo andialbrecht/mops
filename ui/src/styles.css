@@ -1,0 +1,2555 @@
+/* mops
+ *
+ * An editor for patches and the scripts in them, dressed like one: dark, flat surfaces
+ * divided by hairlines, the work in the middle a shade darker than the docks around it,
+ * and no material anywhere. Colour is the usual few, each with one meaning:
+ *
+ *   accent   focus and selection -- where you are, what is chosen
+ *   warning  waiting on you: unsaved, not applied
+ *   error    wrong
+ *   success  running, arriving
+ *
+ * and a muted hue per node family, which always comes with a drawn mark, so the colour is
+ * help rather than the only way to tell. The patch is drawn on squared paper, and numbers
+ * are set in a mono face. */
+
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/Geist-Italic-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("./fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+}
+
+:root {
+  /* Surfaces, darkest to lightest: the work, the bars, the docks, what sits on top. */
+  --canvas: #1a1c21;
+  --surface-bar: #1e2026;
+  --surface: #22252c;
+  --surface-raised: #2b2f37;
+  --surface-input: #17191d;
+  --hover: rgb(255 255 255 / 0.045);
+  --selection: #2e3a4f;
+
+  --border: #30343c;
+  --border-strong: #41464f;
+
+  --text: #d6d9df;
+  --text-2: #9ba2ae;
+  --text-3: #6c727d;
+
+  --accent: #5c9cf5;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --warning: #e2b55c;
+  --warning-soft: color-mix(in srgb, var(--warning) 16%, transparent);
+  --error: #e5707a;
+  --error-soft: color-mix(in srgb, var(--error) 16%, transparent);
+  --success: #7cc28a;
+  /* What sits on a filled accent, warning or error. */
+  --on-colour: #11141a;
+
+  /* The node families: muted, so ten of them on a canvas are not a fairground. */
+  --cat-io: #6aa5c8;
+  --cat-utility: #8b94a3;
+  --cat-pitch: #a68bd9;
+  --cat-dynamics: #cfa54e;
+  --cat-filter: #5eb08a;
+  --cat-chance: #cf7ba7;
+  --cat-time: #6a93d4;
+  --cat-routing: #d48a55;
+  --cat-control: #a7b1c0;
+  --cat-scripts: #4eb0bd;
+
+  /* Lua. */
+  --code-keyword: #c58ae0;
+  --code-string: #93c37d;
+  --code-number: #d79b67;
+  --code-builtin: #63aee8;
+  --code-comment: #6c727d;
+
+  /* The paper the patch is drawn on, ruled in two weights. */
+  --paper-fine: rgb(255 255 255 / 0.03);
+  --paper-coarse: rgb(255 255 255 / 0.065);
+
+  --radius: 4px;
+  --popover-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+
+  --sans: "Geist", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+
+  /* Older names, still read by the assistant's and the dialogs' rules further down. */
+  --bg: var(--canvas);
+  --bg-panel: var(--surface);
+  --bg-raised: var(--surface-raised);
+  --bg-input: var(--surface-input);
+  --text-dim: var(--text-2);
+  --live: var(--success);
+  --line: var(--border);
+  --cat-scripting: var(--cat-scripts);
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--surface);
+  color: var(--text);
+  font: 12px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+:disabled {
+  cursor: default;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+* {
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+kbd {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  color: var(--text-2);
+  font: 10px/15px var(--mono);
+}
+
+.loading {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--text-3);
+}
+
+/* ------------------------------------------------------------ parts */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--text-3);
+}
+
+.button:disabled {
+  opacity: 0.45;
+}
+
+/* The one filled button in a place: what doing the thing here means. */
+.button--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-colour);
+  font-weight: 600;
+}
+
+.button--primary:disabled {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+/* The same button while something is waiting on it. */
+.button--pending {
+  border-color: var(--warning);
+  background: var(--warning);
+  color: var(--on-colour);
+  font-weight: 600;
+}
+
+.button--primary kbd,
+.button--pending kbd {
+  border-color: color-mix(in srgb, var(--on-colour) 35%, transparent);
+  color: inherit;
+}
+
+.button--primary:disabled kbd {
+  border-color: var(--border-strong);
+}
+
+.button--quiet {
+  border-color: transparent;
+  background: none;
+}
+
+/* What cannot be undone is not the same colour as what can. */
+.button--bad:not(:disabled) {
+  border-color: var(--error);
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.button__key {
+  color: var(--text-3);
+  font: 10px var(--mono);
+}
+
+.textAction,
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.textAction:hover:not(:disabled),
+.linkButton:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.textAction:disabled,
+.linkButton:disabled {
+  color: var(--text-3);
+  opacity: 0.6;
+}
+
+.field,
+.textInput {
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-input);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.field:focus,
+.textInput:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.field--area {
+  min-height: 120px;
+  font: 11.5px/1.5 var(--mono);
+  resize: vertical;
+}
+
+.textInput--number {
+  font-family: var(--mono);
+}
+
+.select {
+  width: 100%;
+  height: 24px;
+  padding: 0 20px 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(45deg, transparent 50%, var(--text-3) 50%) right 10px center / 4px 4px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--text-3) 50%) right 6px center / 4px 4px no-repeat,
+    var(--surface-input);
+  appearance: none;
+  font-size: 11.5px;
+}
+
+.segments {
+  display: flex;
+  height: 24px;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-input);
+}
+
+.segments__item {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--text-2);
+  font-size: 11px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.segments__item:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.segments__item--on,
+.segments__item--on:hover:not(:disabled) {
+  background: var(--selection);
+  color: var(--text);
+}
+
+/* On or off, and a dot that says which. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 9px 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.switch--on {
+  color: var(--text);
+}
+
+.switch__lamp {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.switch--on .switch__lamp {
+  background: var(--success);
+}
+
+.switch:disabled {
+  opacity: 0.45;
+}
+
+.fader {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+
+.fader::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.fader::-moz-range-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.fader::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  appearance: none;
+}
+
+.fader::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.fader:hover::-webkit-slider-thumb,
+.fader:active::-webkit-slider-thumb {
+  background: var(--accent);
+}
+
+.fader:disabled {
+  opacity: 0.45;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  white-space: pre-line;
+}
+
+.hint--small {
+  font-size: 11px;
+}
+
+.hint--bad {
+  color: var(--error);
+}
+
+.problem,
+.errorBox {
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 2px solid var(--error);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--error-soft);
+  color: var(--text);
+  font: 11px/1.45 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.errorBox--tight {
+  padding: 4px 6px;
+}
+
+.badge {
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  color: var(--text-2);
+  font-size: 10.5px;
+}
+
+.badge--local {
+  border-color: color-mix(in srgb, var(--success) 55%, transparent);
+  color: var(--success);
+}
+
+.group {
+  margin-top: 4px;
+}
+
+.group__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* A node family: its mark, in its colour. */
+.categoryMark {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--cat-scripts);
+}
+
+.categoryMark[data-category="I/O"] { color: var(--cat-io); }
+.categoryMark[data-category="Utility"] { color: var(--cat-utility); }
+.categoryMark[data-category="Pitch"] { color: var(--cat-pitch); }
+.categoryMark[data-category="Dynamics"] { color: var(--cat-dynamics); }
+.categoryMark[data-category="Filter"] { color: var(--cat-filter); }
+.categoryMark[data-category="Chance"] { color: var(--cat-chance); }
+.categoryMark[data-category="Time"] { color: var(--cat-time); }
+.categoryMark[data-category="Routing"] { color: var(--cat-routing); }
+.categoryMark[data-category="Control"] { color: var(--cat-control); }
+
+/* ------------------------------------------------------------ the window */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.titleBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 30px;
+  padding-left: 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-bar);
+}
+
+.titleBar__name {
+  font: 700 12.5px var(--mono);
+  letter-spacing: -0.02em;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.crumbs__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.crumbs__sep {
+  color: var(--text-3);
+}
+
+.crumbs__here {
+  color: var(--text);
+}
+
+.crumbs__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.crumbs__link:hover {
+  color: var(--text);
+}
+
+.crumbs__tag {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.crumbs__tag--preview {
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+}
+
+.titleBar__spacer {
+  flex: 1;
+}
+
+/* Where everything is, made to look like the search field it opens. */
+.titleBar__commands {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  height: 22px;
+  padding: 0 4px 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-input);
+  color: var(--text-3);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.titleBar__commands:hover {
+  border-color: var(--border-strong);
+  color: var(--text-2);
+}
+
+.titleBar__panic {
+  align-self: stretch;
+  padding: 0 12px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.titleBar__panic:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------ the macros */
+/* Sixteen cells across the whole width, the same in every view, so a mapped macro is
+   always where it was. */
+.macroStrip {
+  display: flex;
+  flex: none;
+  height: 34px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-bar);
+}
+
+.macroCell {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px 0;
+  border-right: 1px solid var(--border);
+  cursor: ns-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.macroCell:last-child {
+  border-right: 0;
+}
+
+.macroCell:hover {
+  background: var(--hover);
+}
+
+.macroCell--selected,
+.macroCell--selected:hover {
+  background: var(--selection);
+}
+
+.macroCell--selected::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+.macroCell:focus-visible {
+  outline-offset: -1px;
+}
+
+.macroCell__top {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.macroCell__number {
+  color: var(--text-3);
+  font: 10px var(--mono);
+}
+
+.macroCell__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+}
+
+.macroCell--mapped .macroCell__name {
+  color: var(--text);
+}
+
+.macroCell__value {
+  margin-left: auto;
+  color: var(--text-2);
+  font: 10px var(--mono);
+}
+
+.macroCell--turning .macroCell__value {
+  color: var(--accent);
+}
+
+.macroCell__bar {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  left: 7px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.macroCell__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 1px;
+  background: var(--text-3);
+}
+
+.macroCell--mapped .macroCell__fill {
+  background: var(--text-2);
+}
+
+.macroCell--turning .macroCell__fill {
+  background: var(--accent);
+}
+
+.macroCell__cap {
+  display: none;
+}
+
+.macroCell__rename {
+  width: 100%;
+  height: 17px;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--surface-input);
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------------ the workspace */
+.workspace {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+}
+
+.splitter {
+  position: relative;
+  z-index: 3;
+  width: 1px;
+  background: var(--border);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* Wider to the pointer than to the eye. */
+.splitter::before {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+
+.splitter:hover,
+.splitter:focus-visible {
+  background: var(--accent);
+  outline: none;
+}
+
+.splitter--flat {
+  width: auto;
+  height: 1px;
+  cursor: row-resize;
+}
+
+.splitter--flat::before {
+  inset: -3px 0;
+}
+
+.splitter__line {
+  display: none;
+}
+
+.library,
+.rightDock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+
+.dockHead {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 14px;
+  height: 30px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dockHead__name {
+  align-self: center;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.dockHead__spacer {
+  flex: 1;
+}
+
+.dockHead > .textAction {
+  align-self: center;
+}
+
+.dockHead__tab {
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-3);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dockHead__tab:hover {
+  color: var(--text-2);
+}
+
+.dockHead__tab--on,
+.dockHead__tab--on:hover {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------ library */
+.library__filter {
+  flex: none;
+  width: auto;
+  margin: 8px 10px 4px;
+}
+
+.library__body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 10px;
+  overflow-y: auto;
+}
+
+.library .group__title {
+  margin: 10px 12px 2px;
+}
+
+.library .hint {
+  padding: 2px 12px;
+}
+
+.paletteItem {
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+.paletteItem:hover {
+  background: var(--hover);
+}
+
+.paletteItem__add {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px 0 30px;
+  border: 0;
+  background: none;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: grab;
+}
+
+.paletteItem__edit {
+  margin-right: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.paletteItem:hover .paletteItem__edit,
+.paletteItem__edit:focus-visible {
+  visibility: visible;
+}
+
+.paletteItem__edit:hover {
+  color: var(--text);
+}
+
+.paletteItem--bad .paletteItem__add {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.library__foot {
+  flex: none;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+/* ------------------------------------------------------------ the middle */
+.middle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The patch with the selected node's script under it, or a script laid over both. Over
+   rather than instead, so the canvas keeps its viewport. */
+.desk {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.desk > .splitter {
+  flex: none;
+}
+
+/* The canvas keeps this much whatever the script asks for: enough for a row of nodes. */
+.stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 140px;
+}
+
+.stage .react-flow {
+  --xy-edge-stroke-default: #5d636e;
+  --xy-edge-stroke-width-default: 1.5;
+  /* React Flow paints a selected cable from its own variable through a selector one
+     class stronger than anything here, so it is handed our colour instead. */
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-connectionline-stroke-default: var(--accent);
+  --xy-connectionline-stroke-width-default: 1.5;
+  background: var(--canvas);
+}
+
+/* React Flow draws a wide invisible path for hit testing but leaves its stroke unset,
+   and a path with no stroke cannot be clicked -- so cables were only selectable on the
+   1.5 px line itself. */
+.react-flow__edge-interaction {
+  stroke: transparent;
+}
+
+.react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--text-2);
+}
+
+/* A signal cable: dashed, because what travels on it is a decision rather than music. */
+.react-flow__edge.edge--signal .react-flow__edge-path {
+  stroke-dasharray: 4 3;
+}
+
+.miniMap.react-flow__minimap {
+  --xy-minimap-background-color-default: var(--surface);
+  --xy-minimap-mask-background-color-default: rgb(0 0 0 / 0.35);
+  --xy-minimap-node-background-color-default: var(--border-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+/* Said in the middle of the paper while there is nothing on it but its two ends. */
+.emptyHint {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  z-index: 4;
+  transform: translateX(-50%);
+  color: var(--text-3);
+  line-height: 2;
+  text-align: center;
+  pointer-events: none;
+}
+
+.emptyHint p {
+  margin: 0;
+}
+
+.emptyHint .textAction {
+  color: var(--accent);
+  pointer-events: auto;
+}
+
+/* ------------------------------------------------------------ nodes */
+.node {
+  min-width: 150px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+
+.node--selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 6px rgb(0 0 0 / 0.25);
+}
+
+.node--trouble {
+  border-left: 2px solid var(--error);
+}
+
+/* The two ends of the patch: the frame rather than the picture, so quieter. */
+.node--end {
+  min-width: 110px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.node__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--border);
+}
+
+.node__title {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.node__category {
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--text-3);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.node__ports {
+  padding: 4px 0;
+}
+
+.node__portRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 18px;
+  padding: 0 9px;
+}
+
+.node__port {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.node__portName {
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.node__ports--signal {
+  border-top: 1px dashed var(--border);
+}
+
+.node__ports--signal .node__portName {
+  font-style: italic;
+}
+
+/* MIDI ports: round and solid. */
+.node__handle.react-flow__handle {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--surface-raised);
+  border-radius: 50%;
+  background: var(--text-2);
+}
+
+.node__handle.react-flow__handle-left {
+  left: -10px;
+}
+
+.node__handle.react-flow__handle-right {
+  right: -10px;
+}
+
+/* Signal ports: a hollow diamond. */
+.node__handle--signal.react-flow__handle {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--text-2);
+  border-radius: 0;
+  background: var(--surface-raised);
+  transform: translate(0, -50%) rotate(45deg);
+}
+
+.node__handle.react-flow__handle:hover,
+.node__handle.react-flow__handle.connectingto {
+  background: var(--accent);
+}
+
+.node__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font: 10.5px var(--mono);
+}
+
+.node__values {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Which macros reach in, by the strip's own number. */
+.node__macro {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--selection);
+  color: var(--text);
+  font-size: 10px;
+}
+
+/* ------------------------------------------------------------ the script */
+.scriptView {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+}
+
+/* Under the canvas: as tall as it was dragged, less when the window has not got it. */
+.scriptView--docked {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.scriptPane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The browser's rule for `hidden` loses to the display above. */
+.scriptPane[hidden] {
+  display: none;
+}
+
+.scriptPane__wait {
+  padding: 14px;
+}
+
+/* The head of the open file, as an editor's tab bar would be with one tab in it. */
+.zoneHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 34px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* What this dock is, in the same place and voice as Library and Inspector say it. */
+.zoneHead__dock {
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.zoneHead > * {
+  flex: none;
+}
+
+.zoneHead > .zoneHead__tag {
+  flex: 0 1 auto;
+}
+
+.zoneHead > .zoneHead__spacer {
+  flex: 1;
+}
+
+.zoneHead__expand {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  place-items: center;
+}
+
+.zoneHead__expand:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.zoneHead__expand path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+
+.zoneHead__title {
+  font: 600 12px var(--mono);
+}
+
+.zoneHead__dirty {
+  color: var(--warning);
+}
+
+.zoneHead__tag {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zoneHead__spacer {
+  flex: 1;
+}
+
+.scriptPane__code {
+  flex: 1;
+  min-height: 0;
+}
+
+.codeEditor {
+  height: 100%;
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.codeEditor--review {
+  flex: 1;
+  min-height: 0;
+}
+
+.problem--bar {
+  flex: none;
+  max-height: 30%;
+  overflow: auto;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+}
+
+.scriptPane__foot {
+  flex: none;
+  margin: 0;
+  padding: 5px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------------ inspector */
+.inspector {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.inspector__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 12px 12px 16px;
+  overflow-y: auto;
+}
+
+.inspector > .hint {
+  padding: 12px;
+}
+
+.inspector__name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.inspector__kind {
+  margin: -12px 0 0;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.inspector__about {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.inspector__foot {
+  display: flex;
+  flex: none;
+  gap: 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.control--row {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.control--row > .hint {
+  flex-basis: 100%;
+}
+
+.control__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.control__label {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.control__value {
+  font: 11px var(--mono);
+}
+
+/* Which macro drives a control: `M3` or a dash, so what is mapped reads down the column. */
+.macroPicker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.macroPicker__select {
+  max-width: 84px;
+  height: 20px;
+  padding: 0 16px 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--text-3) 50%) right 8px center / 3px 3px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--text-3) 50%) right 5px center / 3px 3px no-repeat,
+    transparent;
+  color: var(--text-3);
+  appearance: none;
+  font: 10.5px var(--mono);
+}
+
+.macroPicker__select:hover {
+  border-color: var(--border-strong);
+}
+
+.macroPicker--mapped .macroPicker__select {
+  border-color: transparent;
+  background-color: var(--selection);
+  color: var(--text);
+}
+
+.macroPicker__go {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.macroPicker__go:hover {
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------ the monitor */
+/* The bottom panel, under the middle only -- it is about what the middle is doing. */
+.monitor {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 180px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.monitor__head {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 14px;
+  height: 30px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.monitor__tab {
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-3);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.monitor__tab:hover {
+  color: var(--text-2);
+}
+
+.monitor__tab--on,
+.monitor__tab--on:hover {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.monitor__count {
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: var(--error-soft);
+  color: var(--error);
+  font: 10px var(--mono);
+}
+
+.monitor__warn {
+  align-self: center;
+  color: var(--warning);
+  font-size: 11px;
+}
+
+.monitor__spacer {
+  flex: 1;
+}
+
+.monitor__action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.monitor__action:hover {
+  color: var(--text);
+}
+
+.monitor__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--canvas);
+}
+
+.monitor__rows {
+  margin: 0;
+  padding: 3px 12px;
+  list-style: none;
+  font: 11px/19px var(--mono);
+}
+
+.monitor__hint {
+  color: var(--text-3);
+  font-family: var(--sans);
+}
+
+.midiRow {
+  display: grid;
+  grid-template-columns: 36px 46px 1fr;
+  white-space: nowrap;
+}
+
+.midiRow__dir {
+  color: var(--text-3);
+}
+
+.midiRow--in .midiRow__dir {
+  color: var(--success);
+}
+
+.midiRow--out .midiRow__dir {
+  color: var(--accent);
+}
+
+.midiRow__ch {
+  color: var(--text-3);
+}
+
+.logRow {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.problemRow {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) 1fr;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.problemRow:disabled {
+  cursor: default;
+}
+
+.problemRow:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.problemRow__where {
+  color: var(--error);
+}
+
+.problemRow__message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ status bar */
+/* What is wrong and what is moving on the left, the switches for the docks on the right. */
+.statusBar {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: 24px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-bar);
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.statusBar__cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.statusBar__cell:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.statusBar__cell--quiet {
+  cursor: default;
+}
+
+.statusBar__cell--quiet:hover {
+  background: none;
+  color: inherit;
+}
+
+.statusBar__cell--problem {
+  color: var(--error);
+}
+
+.statusBar__cell--on {
+  color: var(--text);
+}
+
+.statusBar__cell--on .statusBar__icon {
+  color: var(--accent);
+}
+
+.statusBar__icon {
+  width: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.statusBar__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.statusBar__dot--on {
+  background: var(--success);
+}
+
+.statusBar__dot--pending {
+  background: var(--warning);
+}
+
+.statusBar__dot + .statusBar__dot,
+.statusBar__cell > .statusBar__dot:not(:first-child) {
+  margin-left: 4px;
+}
+
+.statusBar__count {
+  padding: 0 5px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 10px var(--mono);
+}
+
+.statusBar__spacer {
+  flex: 1;
+}
+
+/* ------------------------------------------------------------ the finder */
+.finder__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.finder {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 90vw);
+  max-height: min(420px, 70vh);
+  transform: translateX(-50%);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: var(--popover-shadow);
+  overflow: hidden;
+}
+
+.finder--at {
+  width: 300px;
+  max-height: 340px;
+  transform: none;
+}
+
+.finder__field,
+.finder__field:focus {
+  flex: none;
+  width: auto;
+  min-height: 34px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+}
+
+.finder__list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.finder__group {
+  padding: 6px 8px 2px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.finder__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.finder__item--lit {
+  background: var(--selection);
+}
+
+.finder__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finder__detail {
+  margin-left: auto;
+  color: var(--text-3);
+  font: 10.5px var(--mono);
+  white-space: nowrap;
+}
+
+.finder__empty {
+  padding: 6px 8px;
+  color: var(--text-3);
+}
+
+/* ------------------------------------------------------------ a place visited */
+/* The assistant's settings: over everything, because they are the one thing reachable
+   when nothing else about the assistant is. */
+.focus {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.focus__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 30px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-bar);
+}
+
+.focus__head h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------- a proposed script */
+/* In the code's place: the same padding, so the code does not jump when it comes back. */
+.review {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 14px 14px;
+  gap: 8px;
+}
+
+/* Above the diff and never scrolled with it: the decision is always where the eye
+   starts, however long the script. */
+.review__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.review__what {
+  font-size: 12px;
+}
+
+.review__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.review__spacer {
+  flex: 1;
+}
+
+.review__note {
+  margin: 0;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.review__foot {
+  margin: 0;
+}
+
+.codeEditor--review {
+  background: var(--bg);
+}
+
+/* What accepting adds, lit; what it takes out, struck through between the lines -- the
+   same two tints the chat's diff uses, so they read as the same thing in both places. */
+.codeEditor--review .cm-reviewAdded {
+  background: color-mix(in srgb, var(--live) 13%, transparent);
+}
+
+.codeEditor--review .cm-reviewRemoved {
+  padding-left: 6px;
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+  color: color-mix(in srgb, var(--error) 70%, var(--text));
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--error) 55%, transparent);
+  white-space: pre-wrap;
+}
+
+/* ------------------------------------------------- mapping a parameter */
+.mapping {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 7px 8px;
+  margin-bottom: 8px;
+}
+
+.mapping__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mapping__name {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mapping__name:hover {
+  color: var(--accent);
+}
+
+.mapping__range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.mapping__field {
+  flex: 1;
+  min-width: 0;
+}
+
+.mapping__field .textInput {
+  padding: 3px 5px;
+  font-size: 11px;
+}
+
+.mapping__reading {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 10px;
+  text-align: center;
+}
+
+.mapping__arrow {
+  color: var(--text-dim);
+}
+
+/* ------------------------------------------------------------ one question */
+/* Naming a script, replacing one, throwing one away: the three things that are worth
+   stopping for, and nothing else opens one of these. */
+.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, #000 30%, transparent);
+}
+
+.dialog__panel {
+  width: min(380px, 90vw);
+  padding: 16px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--popover-shadow);
+}
+
+.dialog__title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dialog__panel .textInput {
+  font-family: var(--mono);
+}
+
+.dialog__buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.linkButton:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.linkButton:disabled:hover {
+  color: var(--text-dim);
+}
+
+/* ------------------------------------------------------------- the assistant
+
+   Optional throughout: with nothing configured the plugin says so in the catalogue and
+   none of this is rendered, so the editor is exactly the editor that was here before. */
+
+.assistant {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.assistant__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 6px;
+}
+
+.assistant__spacer {
+  flex: 1;
+}
+
+/* Nothing to talk about here: the patch is not the assistant's to see, and what is on
+   screen is not a script. Says so rather than opening a patch conversation. */
+.assistant__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Which conversation this is, as a word rather than as an inference. Acting on the
+   wrong scope is the worst thing the assistant can do, so it is never implied. */
+.assistant__scope {
+  max-width: 60%;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
+
+.assistant__scope--fixed {
+  border-color: transparent;
+  background: none;
+  color: var(--text-dim);
+}
+
+.chat {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 14px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.chat__turn {
+  margin: 10px 0;
+  font-size: 12px;
+}
+
+.chat__turn--user .chat__text {
+  padding: 6px 9px;
+  background: var(--surface-bar);
+}
+
+.chat__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ----------------------------------------------- the model's side, as Markdown */
+/* Answers arrive in Markdown, so they are drawn as Markdown. Everything below is sized
+   for a panel one column wide docked beside a patch: headings that separate without
+   shouting, lists tight enough that four bullets are still one thought, and no margin
+   at either end, because the turn already has one. */
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md__p {
+  margin: 0 0 8px;
+}
+
+/* One weight, one colour, and only the size to tell the levels apart: a heading here
+   separates two paragraphs of an answer, it does not open a chapter. */
+.md__h {
+  margin: 12px 0 5px;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+h1.md__h {
+  font-size: 16px;
+}
+
+h2.md__h {
+  font-size: 14.5px;
+}
+
+/* Where a model usually starts, so it has to be visibly a heading beside 12px prose. */
+h3.md__h {
+  font-size: 13.5px;
+}
+
+h4.md__h {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.md__list {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+
+.md__list li {
+  margin: 2px 0;
+}
+
+/* A nested list belongs to the bullet above it, not to the gap after it -- and indents
+   less than the first level did, because the panel is one column wide and four levels of
+   full indent would leave a word per line. */
+.md__list .md__list {
+  margin: 2px 0 0;
+  padding-left: 15px;
+}
+
+.md__list li > .md__p:last-child {
+  margin-bottom: 0;
+}
+
+/* The same face the script editor uses, so a name in a sentence and the same name in the
+   script are recognisably the one thing. */
+.md__code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-input);
+  color: var(--cat-scripting);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.md__pre {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  max-height: 22em;
+  overflow: auto;
+  border-left: 2px solid var(--line);
+  border-radius: 0 5px 5px 0;
+  background: var(--bg-input);
+  scrollbar-width: thin;
+}
+
+/* Wrapping code changes what the code looks like, so it scrolls instead. */
+.md__pre code {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: pre;
+}
+
+.md__quote {
+  margin: 0 0 8px;
+  padding: 2px 0 2px 8px;
+  border-left: 2px solid var(--line);
+  color: var(--text-dim);
+}
+
+.md__rule {
+  margin: 10px 0;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+/* Wide enough to be a table and narrow enough to be a panel: it scrolls on its own
+   rather than making the conversation scroll sideways. */
+.md__tableWrap {
+  margin: 0 0 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.md__table {
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.md__table th,
+.md__table td {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md__table th {
+  background: var(--bg-raised);
+  font-weight: 600;
+}
+
+/* A link, as far as it goes. The editor's web view refuses to navigate, so this is the
+   address written down rather than somewhere to go -- underlined to say there is one,
+   and not styled as a button that would do nothing. */
+.md__link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+  cursor: help;
+}
+
+/* What was marked when the question was asked, kept beside it: the answer only makes
+   sense next to the part it is about. */
+.chat__selection {
+  margin: 0 0 5px;
+  padding: 5px 8px;
+  max-height: 8em;
+  overflow: auto;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 5px 5px 0;
+  background: var(--bg-input);
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+/* What it did between saying things. Worth seeing -- a local model can spend a minute
+   reading the manual -- and not worth a paragraph each. */
+.chat__tool {
+  margin: 3px 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.chat__toolName {
+  color: var(--cat-scripting);
+  font-family: var(--mono);
+}
+
+.chat__activity {
+  margin: 10px 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.chat__error {
+  margin: 10px 0;
+  padding: 6px 9px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--error);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------- a proposal, unaccepted */
+.proposal {
+  margin: 12px 0;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+/* Decided about, and no longer the thing on screen to decide about. */
+.proposal--settled {
+  border-left-color: var(--border-strong);
+  opacity: 0.72;
+}
+
+.proposal__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 4px;
+}
+
+/* Written by the plugin out of the two versions, never by the model: a proposal cannot
+   misdescribe what it is about to do. */
+.proposal__summary {
+  margin: 0;
+  padding: 0 10px 8px 26px;
+  color: var(--text-dim);
+}
+
+.proposal__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.proposal__state {
+  color: var(--text-dim);
+}
+
+.diff {
+  max-height: 22em;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--bg-input);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.diff__line {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff__line--added {
+  background: color-mix(in srgb, var(--live) 13%, transparent);
+}
+
+.diff__line--removed {
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+}
+
+.diff__line--gap {
+  padding: 2px 8px;
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.diff__mark {
+  flex: none;
+  width: 1ch;
+  color: var(--text-dim);
+}
+
+.diff__text {
+  flex: 1;
+}
+
+/* A proposal the editor is showing: said on the card, where somebody scrolling the chat
+   looks for it. */
+.proposal__where {
+  margin: 0 10px 6px;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+/* The decision, held above the message box while the conversation scrolls under it. */
+.assistant__waiting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 14px 8px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 11px;
+}
+
+.assistant__waitingWhat {
+  flex: 1;
+  min-width: 0;
+}
+
+/* -------------------------------------------------------------- asking something */
+.assistant__compose {
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.assistant__marked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.assistant__input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.assistant__input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.assistant__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.assistant__where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.assistant__model,
+.assistant__cost {
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------- setting it up */
+.aiSettings {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 18px 18px;
+  overflow-y: auto;
+  max-width: 720px;
+}
+
+.aiSettings__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+
+.aiSettings__section {
+  margin: 14px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.aiField {
+  display: block;
+  margin: 12px 0;
+}
+
+.aiField__label {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.aiField__hint {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.aiSuggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 5px;
+}
+
+/* Stated as a fact about the endpoint rather than as a promise about the plugin. */
+.aiNote {
+  margin: 10px 0;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.aiNote--local {
+  color: var(--live);
+}
+
+.aiAdvanced {
+  margin: 10px 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.aiAdvanced > summary {
+  cursor: pointer;
+}
+
+.aiRow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.textInput--number {
+  font-family: var(--mono);
+}
+
+.aiToggle {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+  font-size: 12px;
+}
+
+.aiToggle em {
+  display: block;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.aiChats {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.aiChats li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.aiChats__scope {
+  flex: 1;
+  font-family: var(--mono);
+}
+
+.aiChats__meta {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.rule {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* A refused tool call. Dimmer than an error that ended the turn -- the assistant is
+   still working, and this is a step of its reasoning that did not come off. */
+.chat__toolError {
+  margin: 4px 0;
+  padding: 5px 8px;
+  border-left: 2px solid color-mix(in srgb, var(--error) 60%, transparent);
+  border-radius: 0 5px 5px 0;
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+/* A reasoning model's working. On screen because a turn that thinks for half a minute
+   and then says nothing is otherwise indistinguishable from a bug -- and dimmed, small
+   and folded, because it is not the answer. */
+.thinking {
+  margin: 4px 0;
+}
+
+.thinking__toggle {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.thinking__text {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 14em;
+  overflow: auto;
+  border-left: 2px solid var(--line);
+  border-radius: 0 5px 5px 0;
+  background: var(--bg-input);
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* While it is arriving, the newest line is the one being read. */
+.thinking__text--live {
+  max-height: 9em;
+}
